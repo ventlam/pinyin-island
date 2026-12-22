@@ -16,6 +16,6 @@ wav，22050 Hz，16 位，单声道，峰值统一到 −2.9 dB。
 | 文件 | 来源 | 许可 |
 |---|---|---|
 | 除下面四段以外的 252 段 | [davinfifield/mp3-chinese-pinyin-sound](https://github.com/davinfifield/mp3-chinese-pinyin-sound)，做过滤波、统一音量和裁剪 | Unlicense |
-| `o1.wav` `o2.wav` `o3.wav` `o4.wav` | 未确认，上面的库里没有这四段 | 未确认 |
+| `o1.wav` `o2.wav` `o3.wav` `o4.wav` | 项目作者找人录的，上面的库里没有这四段 | 未指定 |
 
 上游仓库没有写明录音人。
