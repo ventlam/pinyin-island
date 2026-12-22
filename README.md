@@ -97,5 +97,5 @@ docs/            README 用的截图
 ## 许可和来源
 
 - 代码用 [MIT 许可证](LICENSE)。
-- `audio/` 里的读音有两个来源。383 段来自 [davinfifield/mp3-chinese-pinyin-sound](https://github.com/davinfifield/mp3-chinese-pinyin-sound)，用 Unlicense，其中 `eng` 和 `ong` 的八段是从 heng 和 hong 剪出来的。`o1` 到 `o4` 四段是项目作者找人录的，和代码一样用 MIT 许可证。详见 [audio/README.md](audio/README.md)。
+- `audio/` 里的读音有两个来源。383 段来自 [davinfifield/mp3-chinese-pinyin-sound](https://github.com/davinfifield/mp3-chinese-pinyin-sound)，用 Unlicense，其中 `eng` 和 `ong` 的八段是从 heng 和 hong 剪出来的。`o1` 到 `o4` 四段来自 npm 包 [pinyin-voice-data](https://www.npmjs.com/package/pinyin-voice-data) 1.0.0，用 MIT 许可证。详见 [audio/README.md](audio/README.md)。
 - [Three.js](https://github.com/mrdoob/three.js) 用 MIT 许可证，原文在 [vendor/three/LICENSE](vendor/three/LICENSE)。
