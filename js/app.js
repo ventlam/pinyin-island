@@ -2062,10 +2062,11 @@ function frame(now) {
   camera.lookAt(cam.tgt);
   if (!pal.moving && pal.model) pal.model.position.y = still ? 0 : Math.abs(Math.sin(clock * 2.4)) * 0.05;
   W.markers.forEach((m, i) => { if (m.visible) m.position.y = m.userData.y + (still ? 0 : Math.sin(clock * 2 + i) * 0.08) + (m.userData.st === 'open' && !still ? Math.abs(Math.sin(clock * 3 + i)) * 0.1 : 0); });
+  // 鱼的位置只在这里算，所以关了动画也要执行，只是停在原地不游；否则五条鱼叠在一起，这一站过不去
+  if (W.fishRow && W.fishRow.visible) W.fish.forEach((f) => { const u = f.userData, t = still ? 0 : clock; if (u.out) return; const a = t * u.sp + u.ph; f.position.set(u.cx + u.amp * Math.sin(a), -0.3 + Math.sin(t * 2 + u.ph) * 0.05, u.z); u.body.rotation.y = Math.cos(a) >= 0 ? 0 : Math.PI; u.body.rotation.z = Math.sin(t * 7 + u.ph) * 0.07; });
   if (!still) {
     W.mist.forEach((c) => { c.m.position.x = c.x + Math.sin(clock * 0.12 + c.ph) * 0.6; });
     if (W.beam && W.beam.visible) W.beam.rotation.y = clock * 1.1;
-    if (W.fishRow && W.fishRow.visible) W.fish.forEach((f) => { const u = f.userData; if (u.out) return; const a = clock * u.sp + u.ph; f.position.set(u.cx + u.amp * Math.sin(a), -0.3 + Math.sin(clock * 2 + u.ph) * 0.05, u.z); u.body.rotation.y = Math.cos(a) >= 0 ? 0 : Math.PI; u.body.rotation.z = Math.sin(clock * 7 + u.ph) * 0.07; });
     if (W.snow) { const a = W.snow.geometry.attributes.position; for (let i = 0; i < a.count; i++) { let y = a.getY(i) - dt * (0.7 + (i % 5) * 0.12); if (y < 0) y += 13; a.setY(i, y); a.setX(i, a.getX(i) + Math.sin(clock * 0.8 + i) * dt * 0.25); } a.needsUpdate = true; }
     if (W.boats) W.boats.forEach((b, i) => { b.rotation.z = Math.sin(clock * 0.9 + i * 2) * 0.05; b.position.y = -0.42 + Math.sin(clock * 1.1 + i) * 0.05; });
     if (W.track && W.track.visible && W.run) W.dashes.forEach((d) => { d.position.z += dt * 7 * W.run; if (d.position.z > 2.8) d.position.z -= 6.4; });
