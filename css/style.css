@@ -160,12 +160,71 @@ button:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
 #lcard h2 { font-size: clamp(34px, 7vw, 58px); }
 #lcard .seal { width: 52px; height: 52px; font-size: 14px; }
 #finish .row, #lcard .row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+/* 要按住三秒的按钮：按着的时候底色从左往右涨满 */
+.hold { position: relative; overflow: hidden; min-height: 48px; padding: 5px 18px; border-radius: 24px; background: rgba(255,250,243,.94); border: 1px solid var(--line); box-shadow: 0 4px 14px rgba(59,42,74,.12);
+        display: inline-flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.25; touch-action: none; -webkit-touch-callout: none; }
+.hold::before { content: ''; position: absolute; inset: 0; background: var(--gold); transform: scaleX(0); transform-origin: left; }
+.hold.holding::before { transform: none; transition: transform 3s linear; }
+.hold b, .hold small { position: relative; } .hold b { font-size: 16px; } .hold small { font-size: 12px; color: #6a5c78; }
+.hold.holding small { color: var(--ink); } .hold.tip small { animation: tip .5s ease-in-out 2; }
+@keyframes tip { 50% { transform: scale(1.18); color: #c2304a; } }
+/* 家长面板的入口：固定在右上角，标题页和航海图上才有 */
+.corner { position: absolute; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); display: none; }
+#title:not([hidden]) ~ .corner, #isles:not([hidden]) ~ .corner { display: inline-flex; }
+/* 到了每天的上限 */
+#rest { background: linear-gradient(#232a5e, #54479a); color: #ffffff; }
+#rest h2 { font-family: var(--serif); font-size: clamp(40px, 9vw, 72px); margin: 0; } #rest .sub { color: #ffe9a8; text-shadow: none; }
+#rest .row { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; margin-top: 18px; } #rest .hold { color: var(--ink); }
+
+/* 家长面板。拼音表的四档颜色：白底虚线、浅绿、中绿、深绿 */
+#parent { --g1: #7fc694; --g2: #3d985c; --g3: #145532; --soft: #6a5c78; position: absolute; inset: 0; z-index: 70; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; background: #e6f3fb; font-size: 16px; line-height: 1.6; }
+#parent header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; background: #e6f3fb; }
+#parent header, .pbody { max-width: 1120px; margin: 0 auto; padding-left: max(20px, env(safe-area-inset-left)); padding-right: max(20px, env(safe-area-inset-right)); }
+#parent header { padding-top: max(10px, env(safe-area-inset-top)); padding-bottom: 8px; }
+#parent h2, #parent h3 { font-family: var(--serif); font-weight: 800; margin: 0; } #parent h2 { font-size: 26px; outline: none; } #parent h3 { font-size: 21px; line-height: 1.4; }
+#parent h4 { font-size: 15px; margin: 18px 0 8px; } #parent h4 small { font-size: 14px; font-weight: 400; color: var(--soft); margin-left: 10px; }
+#parent p { margin: 4px 0 0; } #parent .tiny { font-size: 14px; color: var(--soft); }
+#parent .big { margin-top: 12px; }
+.pbody { display: flex; flex-direction: column; padding-bottom: 40px; }
+.cols, .side { display: contents; } .p1 { order: 1; } .p2 { order: 2; } .p3 { order: 3; } .p4 { order: 4; } .p5 { order: 5; } .p6 { order: 6; } .pbody > .tiny { order: 7; }
+.pbody section { margin-top: 30px; } .pbody section.p1 { margin-top: 10px; } .pbody > .tiny { margin-top: 28px !important; }
+#parent .lead { font-family: var(--serif); font-size: 26px; font-weight: 800; line-height: 1.4; margin: 0; }
+/* 拼音格子：到处都是同一个，点了就选上 */
+.tile { position: relative; display: block; width: 100%; height: 52px; border-radius: 12px; background: #ffffff; } .tile canvas { display: block; width: 100%; height: 100%; }
+.tile.g0 { box-shadow: inset 0 0 0 1.5px #cfc7d8; } .tile.g1 { background: var(--g1); } .tile.g2 { background: var(--g2); } .tile.g3 { background: var(--g3); }
+.tile[aria-pressed="true"] { outline: 3px solid var(--ink); outline-offset: 2px; }
+.tile > i, .keys .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--red); border: 2px solid #ffffff; } .tile > i { position: absolute; top: -4px; right: -4px; }
+.tile.mini { display: inline-block; vertical-align: middle; width: 44px; height: 36px; border-radius: 10px; margin: 0 8px; }
+.tiles { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+.p3 { background: #ffffff; border-radius: 20px; padding: 18px 20px 24px; }
+.keys { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 10px 0 0; padding: 0; font-size: 14px; } .keys li { display: inline-flex; align-items: center; gap: 6px; }
+.keys i { width: 16px; height: 16px; border-radius: 5px; } .keys .g0 { box-shadow: inset 0 0 0 1.5px #cfc7d8; } .keys .g1 { background: var(--g1); } .keys .g2 { background: var(--g2); } .keys .g3 { background: var(--g3); } .keys .dot { border: 0; }
+.slips { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 12px; } .slips li { display: flex; align-items: center; gap: 14px; } .slips li > .tile { width: 64px; flex: none; }
+#parent .slips p { display: flex; flex-wrap: wrap; gap: 6px 16px; } .slips p span { display: inline-flex; align-items: center; }
+/* 最近 7 天 */
+.week { position: relative; margin-top: 10px; } .week ol { list-style: none; display: flex; margin: 0; padding: 0; height: 134px; border-bottom: 0; } .week li { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; font-size: 14px; line-height: 22px; }
+.week li b { position: relative; z-index: 2; padding: 0 4px; margin-bottom: 2px; background: #e6f3fb; font-weight: 600; line-height: 16px; font-variant-numeric: tabular-nums; } .week li i { width: 24px; border-radius: 4px 4px 0 0; background: #2370cd; } .week li span { width: 100%; text-align: center; border-top: 1px solid #a9bccb; color: var(--soft); } .week li:last-child span { color: var(--ink); font-weight: 700; }
+.week .cap { position: absolute; z-index: 1; left: 0; right: 0; border-top: 1.5px dashed var(--soft); } .week .cap span { position: absolute; right: 0; bottom: 1px; font-size: 13px; line-height: 18px; color: var(--soft); background: #e6f3fb; padding-left: 6px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; } .chips .opt { height: 44px; min-width: 56px; padding: 0 12px; font-size: 16px; } .chips .opt[aria-pressed="true"] { background: var(--ink); color: #ffffff; }
+.seas4 { display: grid; gap: 0 36px; } .seas4 ul { list-style: none; margin: 0; padding: 0; } .seas4 li { display: grid; grid-template-columns: 5em 1fr auto 5.2em; align-items: center; gap: 10px; min-height: 34px; border-top: 1px solid rgba(59,42,74,.12); }
+.seas4 li span { font-size: 14px; color: var(--soft); } .seas4 em { font-style: normal; font-size: 14px; text-align: right; font-variant-numeric: tabular-nums; } .seas4 .here b { color: #b3243f; }
+.segs { display: inline-flex; gap: 3px; } .segs u { width: 10px; height: 10px; border-radius: 3px; background: #ffffff; box-shadow: inset 0 0 0 1.5px #b9c6d2; } .segs .on { background: var(--gold); box-shadow: none; }
+/* 选中以后贴在底下的一条 */
+.pfoot { position: sticky; bottom: 0; z-index: 2; background: #ffffff; box-shadow: 0 -8px 28px rgba(59,42,74,.16); padding: 12px max(20px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
+.pfoot > div { max-width: 1080px; margin: 0 auto; display: flex; align-items: center; gap: 12px; } .pfoot .about p { margin: 0; line-height: 1.5; } .pfoot .about b { font-size: 20px; margin-right: 10px; } .pfoot .round { flex: none; box-shadow: none; }
+.pfoot .go { margin-top: 10px; } .pfoot .go span { flex: 1; min-width: 0; } #parent .pfoot .big { margin: 0; flex: none; }
+
 #nogl { position: absolute; inset: 0; display: grid; place-items: center; padding: 32px; text-align: center; font-size: 18px; line-height: 1.7; background: var(--paper); }
 
 /* 屏幕够宽时，海域的名字放在左边，四片海域一屏排得下 */
 @media (min-width: 900px) {
   .sea { flex-direction: row; gap: 14px; } .sea > i { width: 104px; flex: none; text-align: center; padding: 6px 0; } .sea .cards { width: 768px; justify-content: flex-start; padding: 0; }
   .seas { gap: 10px; } #isles { gap: 10px; padding: 16px 24px; } .card { width: 118px; padding: 9px 6px; gap: 6px; } .card .ball { width: 104px; height: 60px; } .card canvas.row { width: 90px; height: 42px; } .card b { font-size: 18px; } .cards { gap: 10px; }
+}
+@media (min-width: 900px) {
+  .cols { display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); gap: 0 44px; align-items: start; } .side { display: block; grid-column: 2; grid-row: 1; } .p3 { grid-column: 1; grid-row: 1; } .pbody section.p3 { margin-top: 10px; }
+  .p5 { display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); gap: 0 44px; align-items: center; } .seas4 { grid-template-columns: 1fr 1fr; gap: 14px 44px; }
+  .pfoot { display: flex; justify-content: center; gap: 28px; } .pfoot > div { margin: 0; } .pfoot .about { flex: 1; max-width: 620px; } .pfoot .go { flex: 1; max-width: 460px; }
 }
 @media (min-width: 561px) and (max-width: 899px) {
   .card { width: 118px; padding: 10px 6px; } .card .ball { width: 104px; height: 64px; } .card canvas.row { width: 90px; height: 42px; } .card b { font-size: 18px; } .cards { gap: 10px; padding: 0; }
@@ -183,12 +242,22 @@ button:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
   .make .row { gap: 8px; } .make .row > span { width: 2.3em; font-size: 16px; } .opt { padding: 0 9px; font-size: 14px; white-space: nowrap; height: 44px; } .make input { height: 44px; font-size: 16px; width: 6.5em; }
   .sent { gap: 10px 12px; } .sent .big { padding: 0 18px; } .syl { border-radius: 12px; } .picks { gap: 8px; } .picks button { height: 58px; } .picks canvas { width: 88px; height: 40px; }
   .big { height: 58px; padding: 0 22px; font-size: 19px; } .sw { width: 46px; height: 46px; } .opt { height: 46px; padding: 0 14px; }
+  .panel .three { gap: 8px; flex-wrap: nowrap; } .panel .three .big { padding: 0 12px; gap: 6px; font-size: 17px; white-space: nowrap; }
+  .hold { min-height: 44px; padding: 4px 14px; } .hold b { font-size: 15px; } .hold small { font-size: 11px; }
+  #parent header, .pbody { padding-left: 14px; padding-right: 14px; } .tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 7px; } .tile { height: 48px; } .p3 { padding: 16px 12px 20px; margin-left: -4px; margin-right: -4px; }
+  .pfoot { padding-left: 14px; padding-right: 14px; } .pfoot .go { flex-wrap: wrap; } .pfoot .go span { flex: 1 0 100%; }
 }
-@media (max-width: 370px) { #hud .right { gap: 6px; } #who { max-width: 5.4em; } }
-@media (max-width: 350px) { #who { padding: 0 11px; } #who b { display: none; } .picks canvas { width: 70px; height: 34px; } }
+@media (min-width: 561px) and (max-width: 620px) { #who { padding: 0 11px; } #who b { display: none; } }   /* 小手机横放：顶栏让出位置给中间的提示 */
+@media (max-width: 370px) { #hud .right { gap: 6px; } #who { max-width: 5.4em; } .learn canvas.glyph { width: 84px; height: 84px; } .panel .three .big { padding: 0 10px; gap: 5px; font-size: 16px; } }
+@media (max-width: 350px) {
+  #who { padding: 0 11px; } #who b { display: none; } .picks canvas { width: 70px; height: 34px; }
+  .learn { gap: 10px 12px; } .learn canvas.glyph { width: 72px; height: 72px; } .tones { gap: 4px; } .tones button { width: 42px; height: 42px; } .tones canvas { width: 36px; height: 36px; }
+  .panel .three #hear { width: 58px; font-size: 0; gap: 0; justify-content: center; }   /* 只留喇叭 */
+}
 @media (max-height: 460px) {
   .panel { padding: 8px 12px; } .stop { height: 50px; } .stop b { width: 36px; height: 36px; }
   .learn canvas.glyph { width: 84px; height: 84px; } .learn .hint { margin-bottom: 4px; font-size: 17px; } .learn small { display: none; }
+  .learn.words canvas.wordcv { width: min(100%, 400px, (100vh - 175px) * 1.786); width: min(100%, 400px, (100dvh - 175px) * 1.786); }   /* 词语卡片按屏幕高度缩小，按钮才放得下 */
   .make { grid-template-columns: auto auto; column-gap: 18px; } .make .go { grid-column: 1 / -1; }
   .sw { width: 40px; height: 40px; } .opt { height: 40px; } .big { height: 50px; } .make input { height: 40px; }
   .sent { gap: 8px 14px; } .sent small { display: none; } .picks button { height: 50px; } .picks canvas { width: 90px; height: 40px; }

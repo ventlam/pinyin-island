@@ -64,6 +64,23 @@
   <div class="seas"></div>
 </section>
 
+<button class="hold corner" data-open="parent" aria-label="家长面板，按住 3 秒打开"><b>家长面板</b><small>按住 3 秒</small></button>
+
+<section id="rest" class="overlay" hidden>
+  <h2>该休息了</h2>
+  <p class="sub" id="restline"></p>
+  <div class="row">
+    <button class="hold" data-open="parent" aria-label="家长面板，按住 3 秒打开"><b>家长面板</b><small>按住 3 秒</small></button>
+    <button class="hold" id="more" aria-label="再玩 10 分钟，家长按住 3 秒"><b>再玩 10 分钟</b><small>家长按住 3 秒</small></button>
+  </div>
+</section>
+
+<section id="parent" role="dialog" aria-modal="true" aria-labelledby="ptitle" hidden>
+  <header><h2 id="ptitle" tabindex="-1">家长面板</h2><button class="pill" data-do="close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>关闭</button></header>
+  <div class="pbody"></div>
+  <div class="pfoot" hidden></div>
+</section>
+
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

@@ -1,6 +1,7 @@
 // 拼音岛主程序：场景、声音、十四座岛的关卡数据和全部玩法都在这个文件里
 import * as THREE from '../vendor/three/three.module.js';
 import { PACKS, clipUrl } from './sounds.js';
+import { makeParent } from './parent.js';
 
 const TAU = Math.PI * 2;
 const V3 = THREE.Vector3;
@@ -85,7 +86,11 @@ const isVowel = (c) => c.length === 1 && 'aoeiuü'.includes(c);
 // 复韵母九个、鼻韵母九个。成绩记在韵母头上：bai 记给 ai，jue 记给 üe，jun 记给 ün
 const FINALS = ['ai', 'ei', 'ui', 'ao', 'ou', 'iu', 'ie', 'üe', 'er', 'an', 'en', 'in', 'un', 'ün', 'ang', 'eng', 'ing', 'ong'];
 const finalOf = (k) => { const b = baseOf(k); if (FINALS.includes(b)) return b; const r = b.slice(initialOf(b).length); if ((r === 'ue' || r === 'un') && 'jqxy'.includes(b[0])) return 'ü' + r[1]; return FINALS.find((f) => r.endsWith(f)) || r; };
-const recKey = (k) => (isle().finals ? finalOf(k) : initialOf(k));
+// 63 个拼音：声母 23 个、韵母 24 个、整体认读音节 16 个，顺序和课本后面的拼音表一样
+const INITIALS = 'b p m f d t n l g k h j q x zh ch sh r z c s y w'.split(' '), WHOLE = 'zhi chi shi ri zi ci si yi wu yu ye yue yuan yin yun ying'.split(' ');
+const KEYS = [...INITIALS, ...'aoeiuü', ...FINALS, ...WHOLE], TONES = ['t1', 't2', 't3', 't4'];
+// 一道题的成绩记在谁头上：字母和学过的整体认读音节记给自己，别的音节记给这座岛在学的那一半，声母或者韵母
+const recKey = (k) => { const b = baseOf(k); return KEYS.includes(b) && homeOf(b) <= state.isle ? b : isle().finals ? finalOf(b) : initialOf(b); };
 // 声调标在哪个字母上：有 a 找 a，没 a 找 o e，i u 并列标在后
 const markAt = (str) => { const cs = [...str]; return ['a', 'o', 'e'].map((v) => cs.indexOf(v)).find((i) => i >= 0) ?? cs.findLastIndex((c) => isVowel(c)); };
 const markRule = (f) => (f.includes('a') ? '有 a 在，帽子戴在 a 上' : /[oe]/.test(f) ? '没有 a，就找 o 和 e' : 'i 和 u 在一起，帽子戴在后面那个上');
@@ -158,6 +163,11 @@ function letter(x, ch, tone, cx, y0, s, color) {
   if (ch === 'j') { x.beginPath(); x.arc(cx + s * 0.06, y0 - s * 0.42, s * 0.07, 0, TAU); x.fill(); }
   if (ch === 'ü') for (const d of [-1, 1]) { x.beginPath(); x.arc(cx + d * s * 0.12, y0 - s * 0.42, s * 0.06, 0, TAU); x.fill(); }
   if (tone) toneMark(x, tone, cx, y0 - s * (ch === 'ü' ? 0.64 : 0.47), s * 0.3);
+}
+// 家长面板拼音表的一格：没有四线格，y0 是字母中线，同一组的字母一样大、底线对齐
+function drawTile(x, str, cx, y0, s, color, tone = 0) {
+  let acc = -advOf(str) / 2;
+  for (const c of str) { const w = ADV[c] || 0.6; letter(x, c, tone, cx + (acc + w / 2 + (NUDGE[c] || 0)) * s, y0, s, color); acc += w; }
 }
 const texCache = new Map();
 function makeTex(key, w, h, draw) {
@@ -514,6 +524,9 @@ const ISLES = [
       pops: [0x3f8fd0, 0xf0a530, 0x8f7cf0], board: 0x8f7cf0, chip: '#c9a30a', sea: 0x24407c } },
 ];
 const SEAS = ['第一片海域', '第二片海域', '第三片海域', '第四片海域'];
+// 每个拼音在哪座岛学：字母看 letters，整体认读音节看 more。声调从第一座岛就有
+const HOME = Object.fromEntries(KEYS.map((k) => [k, ISLES.findIndex((it) => it.letters.includes(k) || Object.values(it.more || {}).some((a) => a.includes(k)))]));
+const homeOf = (k) => HOME[k] || 0;
 const isle = () => ISLES[state.isle];
 const L = () => ISLES[state.isle].letters;
 const toneWords = () => isle().tones || L();
@@ -1110,9 +1123,11 @@ const buffers = {};
 const MUSIC_VOL = 0.5;
 async function initAudio() {
   if (ac || !AC) return;
+  // iPhone 和 iPad 开了静音，网页默认不出声。声明成“播放”类型就照常出声，iOS 17 起有这个接口
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* 老系统没有 */ }
   ac = new AC();
   master = ac.createGain(); master.gain.value = 0.9; master.connect(ac.destination);
-  musicGain = ac.createGain(); musicGain.gain.value = MUSIC_VOL; musicGain.connect(master);
+  musicGain = ac.createGain(); musicGain.gain.value = musicVol(); musicGain.connect(master);
   if (ac.state === 'suspended') ac.resume();
   await ensurePack('base');
 }
@@ -1148,17 +1163,20 @@ function voiced(key) {
   let i = 0, j = vol.length - 1; while (i < j - 3 && !(on(i) && on(i + 1) && on(i + 2))) i++; while (j > i + 3 && !(loud(j) && loud(j - 1) && loud(j - 2))) j--;
   return (spans[key] = [Math.max(0, i * 0.01 - 0.03), Math.min(b.duration, j * 0.01 + 0.07)]);
 }
+// 一个读音实际放哪一段录音。还没取到的返回空
+const clipOf = (key) => { key = ALIAS[key] || key; if (!buffers[key] && SAME[baseOf(key)]) key = SAME[baseOf(key)] + toneOf(key); return buffers[key] ? key : ''; };
+// 背景音乐现在该多大声：关了音乐、开着家长面板的时候不放
+const musicVol = () => (state.music && $('#parent').hidden ? MUSIC_VOL : 0);
 function say(key, tight = false) {
-  key = ALIAS[key] || key;
-  if (!buffers[key] && SAME[baseOf(key)]) key = SAME[baseOf(key)] + toneOf(key);
-  if (!ac || !buffers[key]) return wait(0.6);
+  key = clipOf(key);
+  if (!ac || !key) return wait(0.6);
   if (voice) { try { voice.onended = null; voice.stop(); } catch (e) {} }
   const t = ac.currentTime;
-  musicGain.gain.cancelScheduledValues(t); musicGain.gain.setTargetAtTime(state.music ? MUSIC_VOL * 0.25 : 0, t, 0.04);
+  musicGain.gain.cancelScheduledValues(t); musicGain.gain.setTargetAtTime(musicVol() * 0.25, t, 0.04);
   const src = ac.createBufferSource(); src.buffer = buffers[key]; src.connect(master); voice = src;
   if (tight) { const [a, b] = voiced(key); src.start(t + 0.02, a, b - a); }
   return new Promise((res) => {
-    const done = () => { if (voice === src) { voice = null; musicGain.gain.setTargetAtTime(state.music ? MUSIC_VOL : 0, ac.currentTime, 0.35); } res(); };
+    const done = () => { if (voice === src) { voice = null; musicGain.gain.setTargetAtTime(musicVol(), ac.currentTime, 0.35); } res(); };
     src.onended = done; if (!tight) src.start(t + 0.02);
     setTimeout(done, buffers[key].duration * 1000 + 400);
   });
@@ -1201,9 +1219,11 @@ setInterval(() => {
   }
 }, 200);
 document.addEventListener('visibilitychange', () => { if (ac) (document.hidden ? ac.suspend() : ac.resume()); });
+// 来电、闹钟、Siri 会打断声音，有时不会自己恢复，点一下屏幕就接着放
+addEventListener('pointerdown', () => { if (ac && ac.state !== 'running') ac.resume().catch(() => {}); }, true);
 
 // ---------- 状态和界面 ----------
-const state = { isle: 0, prog: ISLES.map(() => [0, 0, 0, 0, 0]), pal: { body: 0, ear: 0, gear: [], name: pick(NAMES) }, rec: {}, light: SEAS.map(() => 0), warmDay: 0, combo: 0, bad: 0, music: true, at: -1, current: null, finished: false };
+const state = { isle: 0, prog: ISLES.map(() => [0, 0, 0, 0, 0]), pal: { body: 0, ear: 0, gear: [], name: pick(NAMES) }, rec: {}, light: SEAS.map(() => 0), warmDay: 0, days: {}, read: {}, limit: 0, made: false, combo: 0, bad: 0, music: true, at: -1, current: null, finished: false };
 Object.defineProperty(state, 'done', { get() { return state.prog[state.isle]; } });   // 每站拿到的星数，0 是还没过
 const starCount = () => state.prog.flat().reduce((s, n) => s + n, 0);
 const seaStars = (sea) => ISLES.reduce((t, it, n) => t + ((it.sea || 0) === sea ? state.prog[n].reduce((a, b) => a + b, 0) : 0), 0) + state.light[sea];
@@ -1212,8 +1232,12 @@ const seaStars = (sea) => ISLES.reduce((t, it, n) => t + ((it.sea || 0) === sea 
 const SAVE_KEY = 'pinyin-island-save-v1', DAY = 86400000;
 const now = () => Date.now() + (state.clockShift || 0);
 const dayStart = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const LIMITS = [0, 15, 20, 30, 45];   // 每天最多玩几分钟，0 是不限
+// 按天记的账：s 玩了几秒，ok 和 re 是家长按“读对了”“再读一次”的次数，x 是到点以后又给的秒数
+const dayKey = (t = now()) => { const d = new Date(t), two = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+const today = () => state.days[dayKey()] || (state.days[dayKey()] = { s: 0, ok: 0, re: 0, x: 0 });
 function save() {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, t: now(), isle: state.isle, prog: state.prog, pal: state.pal, rec: state.rec, light: state.light, warmDay: state.warmDay })); } catch (e) { /* 浏览器不让存就算了 */ }
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, t: now(), isle: state.isle, prog: state.prog, pal: state.pal, rec: state.rec, light: state.light, warmDay: state.warmDay, days: state.days, read: state.read, limit: state.limit, made: state.made ? 1 : 0 })); } catch (e) { /* 浏览器不让存就算了 */ }
 }
 function load() {
   try {
@@ -1224,8 +1248,13 @@ function load() {
     state.pal = { body: Math.max(0, Math.min(BODY.length - 1, s.pal.body | 0)), ear: Math.max(0, Math.min(EARS.length - 1, s.pal.ear | 0)),
       gear: (Array.isArray(s.pal.gear) ? s.pal.gear : []).filter((id) => GEAR.some((x) => x.id === id)), name: String(s.pal.name || '').replace(/[<>"&]/g, '').slice(0, 6) || pick(NAMES) };
     state.rec = {};
-    for (const [k, r] of Object.entries(s.rec || {})) if (r && typeof r === 'object') state.rec[k] = { lv: Math.max(0, Math.min(5, r.lv | 0)), ok: r.ok | 0, bad: r.bad | 0, last: +r.last || 0, due: +r.due || 0, mix: r.mix && typeof r.mix === 'object' ? r.mix : {} };
+    for (const [k, r] of Object.entries(s.rec || {})) if (r && typeof r === 'object') state.rec[k] = { lv: Math.max(0, Math.min(5, r.lv | 0)), ok: r.ok | 0, bad: r.bad | 0, last: +r.last || 0, due: +r.due || 0, mix: r.mix && typeof r.mix === 'object' ? r.mix : {}, ...(r.own ? { own: 1 } : {}) };
     state.warmDay = +s.warmDay || 0;
+    // 下面几项是后来加的，旧存档里没有
+    const cnt = (v) => Math.max(0, Math.round(+v) || 0);
+    state.days = {}; for (const [k, d] of Object.entries(s.days || {}).sort().slice(-30)) if (/^\d{4}-\d\d-\d\d$/.test(k) && d) state.days[k] = { s: cnt(d.s), ok: cnt(d.ok), re: cnt(d.re), x: cnt(d.x) };
+    state.read = {}; for (const [k, r] of Object.entries(s.read || {})) if (Array.isArray(r)) state.read[k] = [cnt(r[0]), cnt(r[1])];
+    state.limit = LIMITS.includes(+s.limit) ? +s.limit : 0; state.made = s.made !== 0;
     state.light = SEAS.map((_, i) => Math.max(0, Math.min(3, +((s.light || [])[i]) || 0)));
     return true;
   } catch (e) { return false; }
@@ -1233,6 +1262,7 @@ function load() {
 function wipe() {
   try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* 没存过 */ }
   state.prog = ISLES.map(() => [0, 0, 0, 0, 0]); state.rec = {}; state.light = SEAS.map(() => 0); state.warmDay = 0; state.pal = { body: 0, ear: 0, gear: [], name: pick(NAMES) };
+  state.read = {}; state.made = false; for (const d of Object.values(state.days)) d.ok = d.re = 0;   // 玩了多久和每天上限不清，免得孩子点“重新开始”绕过去
 }
 // 每个拼音、每个声调各记一个熟练度：答对一次，下次隔得更久；答错退一档，马上再考
 const recOf = (k) => state.rec[k] || (state.rec[k] = { lv: 0, ok: 0, bad: 0, last: 0, due: 0, mix: {} });
@@ -1249,7 +1279,12 @@ function record(k, firstTry, missed) {
   r.last = t; save();
 }
 const learnedLetters = () => ISLES.flatMap((it, n) => (state.prog[n][0] ? it.letters : []));
-const known = (k) => (isToneKey(k) ? learnedLetters().length > 0 : learnedLetters().includes(k));
+// 学过没有：那座岛的认一认过了，或者家长在面板里挑它练过
+const known = (k) => (isToneKey(k) ? learnedLetters().length > 0 : state.prog[homeOf(k)][0] > 0) || !!(state.rec[k] && state.rec[k].own);
+// 拼音表涂哪种颜色：0 还没学，1 在学，2 快记牢，3 记牢。记牢是隔了一天、两天、三天再考都答对
+const gradeOf = (k) => { const r = state.rec[k]; return r && r.lv >= 5 ? 3 : r && r.lv >= 3 ? 2 : r || known(k) ? 1 : 0; };
+// 家长判断读得对不对。k 是字母、词语或者整句话
+function logRead(k, good) { const r = state.read[k] || (state.read[k] = [0, 0]); r[good ? 0 : 1]++; today()[good ? 'ok' : 're']++; save(); }
 function dueItems() { const t = now(); return Object.keys(state.rec).filter((k) => known(k) && state.rec[k].lv >= 1 && state.rec[k].due <= t).sort((x, y) => state.rec[x].due - state.rec[y].due); }
 const warmNeeded = () => state.warmDay !== dayStart(now()) && learnedLetters().length >= 3 && dueItems().length > 0;
 const ui = { prompt: $('#prompt'), bar: $('#bar'), back: $('#back'), toast: $('#toast'), starn: $('#starn') };
@@ -1263,9 +1298,9 @@ function playBar(done, total) {
 $('#music').onclick = () => {
   state.music = !state.music;
   $('#music').classList.toggle('off', !state.music); $('#music').setAttribute('aria-pressed', String(state.music));
-  if (ac) musicGain.gain.setTargetAtTime(state.music ? MUSIC_VOL : 0, ac.currentTime, 0.1);
+  if (ac) musicGain.gain.setTargetAtTime(musicVol(), ac.currentTime, 0.1);
 };
-ui.back.onclick = () => { sfx('tap'); goMap(); };
+ui.back.onclick = () => { sfx('tap'); goHome(); };
 
 // 镜头
 const cam = { pos: new V3(0, 15, 25), tgt: new V3(0, 0.2, 0.6), seq: 0, need: 10.4, k: 0.4586 };
@@ -1374,11 +1409,19 @@ function refreshMarkers() {
   W.markers.forEach((m, i) => { const st = state.done[i] ? 'done' : (i === 0 || state.done[i - 1]) ? 'open' : 'lock'; m.material.map = markTex(i + 1, st); m.userData.st = st; m.visible = true; });
 }
 const unlocked = (i) => i === 0 || state.done[i - 1];
+// 家长设了每天上限：到点以后，玩完手上这一站回到小岛，就提醒休息
+const needRest = () => state.limit > 0 && today().s >= state.limit * 60 + today().x;
+// 离开练习：伙伴还没造过的，先去造伙伴
+const goHome = () => (state.made ? goMap() : goCreate());
 
 async function goMap(first = false) {
   const tok = ++session; pickResolve = null; state.current = null;
   resetProps(); refreshMarkers(); showTag(true);
-  ui.back.hidden = true; $('#pick').hidden = false; $('#pick .isn').textContent = isle().name; $('#finish').hidden = true; $('#lcard').hidden = true;
+  ui.back.hidden = true; $('#pick').hidden = false; $('#pick .isn').textContent = isle().name; $('#finish').hidden = true; $('#lcard').hidden = true; $('#rest').hidden = true;
+  if (needRest()) {
+    $('#pick').hidden = true; ui.bar.innerHTML = ''; setPrompt(''); camTo(CAM_MAP[0], CAM_MAP[1], 1.1);
+    $('#restline').textContent = `今天玩了 ${Math.round(today().s / 60)} 分钟，${state.pal.name || '伙伴'}明天再陪你玩`; $('#rest').hidden = false; return;
+  }
   setPrompt(state.done.every(Boolean) ? (state.done.every((n) => n === 3) ? '五站全是三星' : '五站都过了，再玩一次能拿三星') : `点红色的数字牌，带${state.pal.name || '伙伴'}出发`);
   const next = state.done.findIndex((d) => !d);
   ui.bar.innerHTML = `<div class="panel stops">${ST.map((s, i) => `<button class="stop ${state.done[i] ? 'done' : ''} ${unlocked(i) ? '' : 'locked'} ${i === next ? 'next' : ''}" data-i="${i}" ${unlocked(i) ? '' : 'disabled'}><b>${i + 1}</b><span>${s.name}${state.done[i] ? `<i class="st">${'★'.repeat(state.done[i])}${'☆'.repeat(3 - state.done[i])}</i>` : ''}</span></button>`).join('')}</div>`;
@@ -1505,16 +1548,17 @@ async function runLearn(tok) {
     ui.bar.innerHTML = `<div class="panel learn">
       <canvas class="glyph" aria-label="字母 ${ch}"></canvas>
       <div><p class="hint">${isle().hint[ch]}</p><div class="tones${isle().finals ? ' many' : ''}">${(isle().syl ? [...isle().syl[ch].map((v) => spell(ch, v) + '1'), ...((isle().more || {})[ch] || []).map((w) => w + '1')] : [...[1, 2, 3, 4].map((t) => ch + t), ...((isle().more || {})[ch] || []).map((w) => w + '1')]).map((k, i) => `<button data-t="${i + 1}" data-k="${k}" aria-label="听一听"><canvas></canvas></button>`).join('')}</div></div>
-      <div class="acts"><button id="hear" class="big ghost">${SPEAKER}再听一遍</button><button id="ok" class="big primary">读对了</button></div>
-      <small>${isle().syl ? '家长听孩子读，读对了再点。小方块是它和学过的韵母拼出来的音，点一下能听。' + (isle().tip || '') : '家长听孩子读，读对了再点。四个小方块是四个声调，点一下能听。' + (isle().tip || '')}</small></div>`;
+      <div class="acts three"><button id="hear" class="big ghost">${SPEAKER}再听一遍</button><button id="redo" class="big ghost">再读一次</button><button id="ok" class="big primary">读对了</button></div>
+      <small>家长判断读得对不对。${isle().syl ? '小方块是它和学过的韵母拼出来的音，点一下能听。' : '四个小方块是四个声调，点一下能听。'}${isle().tip || ''}</small></div>`;
     drawGlyph(ui.bar.querySelector('canvas.glyph'), ch, 0);
     ui.bar.querySelectorAll('.tones button').forEach((b) => { drawGlyph(b.querySelector('canvas'), baseOf(b.dataset.k), toneOf(b.dataset.k)); b.onclick = () => say(b.dataset.k); });
     $('#hear').onclick = () => say(ch + '1');
+    $('#redo').onclick = () => { logRead(ch, false); toast('听一遍，再读一次'); say(ch + '1'); };
     state.current = ch + '1';
     const ok = new Promise((res) => { $('#ok').onclick = res; });
     burst(W.slab.getWorldPosition(new V3()).add(new V3(0, 1.6, 0)), [0xffffff, 0xffc93c], 10);
     await T(tok, say(ch + '1')); await T(tok, wait(0.45)); say(ch + '1');
-    await T(tok, ok);
+    await T(tok, ok); logRead(ch, true);
     sfx('right'); toast(n < list.length - 1 ? '读得好' : '都认识了'); await T(tok, happy());
   }
 }
@@ -1820,8 +1864,8 @@ async function runWords(tok) {
     setPrompt(`读词语：第 ${n + 1} 个，一共 ${list.length} 个`);
     ui.bar.innerHTML = `<div class="panel learn words">
       <canvas class="glyph wordcv" aria-label="词语 ${w.hz}"></canvas>
-      <div class="acts"><button id="hear" class="big ghost">${SPEAKER}听一听</button><button id="ok" class="big primary">读对了</button></div>
-      <small>让孩子自己先把两个音节读出来，再点“听一听”对一对。家长听着，读对了再点。</small></div>`;
+      <div class="acts three"><button id="hear" class="big ghost">${SPEAKER}听一听</button><button id="redo" class="big ghost">再读一次</button><button id="ok" class="big primary">读对了</button></div>
+      <small>让孩子自己先把两个音节读出来，再点“听一听”对一对。家长判断读得对不对。</small></div>`;
     { const cv = ui.bar.querySelector('canvas'), d = Math.min(devicePixelRatio || 1, 2), wd = cv.width = Math.round((cv.clientWidth || 360) * d), ht = cv.height = Math.round(wd * 0.56), x = cv.getContext('2d');
       // 两个音节画成一样大：按最宽的那个定字号
       const fit = (b) => Math.min(1, 0.94 / Math.max(0.94, advOf(b))), small = Math.min(...w.s.map(([b]) => fit(b)), 0.62);
@@ -1830,7 +1874,8 @@ async function runWords(tok) {
       [...w.hz].forEach((c, i) => x.fillText(c, wd * (0.27 + 0.46 * i), ht * 0.84)); }
     const read = async () => { for (const [b, t] of w.s) { await say(wordSnd(b, t)); } };
     $('#hear').onclick = read; state.current = null;
-    await T(tok, new Promise((res) => { $('#ok').onclick = res; }));
+    $('#redo').onclick = () => { logRead(w.hz, false); toast('听一遍，再读一次'); read(); };
+    await T(tok, new Promise((res) => { $('#ok').onclick = res; })); logRead(w.hz, true);
     sfx('right'); toast(n < list.length - 1 ? '读得好' : '都会读了'); await T(tok, happy());
   }
 }
@@ -1898,10 +1943,13 @@ async function runSent(tok) {
     });
     setPrompt('现在自己把整句话读出来');
     ui.bar.querySelector('.picks').remove();
-    ui.bar.querySelector('.acts').innerHTML = `<button id="hear" class="big ghost">${SPEAKER}听一听</button><button id="ok" class="big primary">读对了</button>`;
-    ui.bar.querySelector('.panel').insertAdjacentHTML('beforeend', '<small>让孩子先自己读，再点“听一听”对一对。点一个字，只听这个字。家长听着，读对了再点。</small>');
+    const acts = ui.bar.querySelector('.acts'); acts.classList.add('three');
+    acts.innerHTML = `<button id="hear" class="big ghost">${SPEAKER}听一听</button><button id="redo" class="big ghost">再读一次</button><button id="ok" class="big primary">读对了</button>`;
+    ui.bar.querySelector('.panel').insertAdjacentHTML('beforeend', '<small>让孩子先自己读，再点“听一听”对一对。点一个字，只听这个字。家长判断读得对不对。</small>');
     $('#hear').onclick = read;
-    await T(tok, new Promise((res) => { $('#ok').onclick = res; }));
+    const text = gs.flat().map((x) => x.hz).join('');
+    $('#redo').onclick = () => { logRead(text, false); toast('听一遍，再读一次'); read(); };
+    await T(tok, new Promise((res) => { $('#ok').onclick = res; })); logRead(text, true);
     reading++; rocketLamp(n, true); burst(r.position.clone().add(new V3(0, 1.4, 0)), [LIT[n], 0xffffff, 0xffc93c], 18);
     sfx('right'); toast(n < list.length - 1 ? '火箭亮了一盏灯' : '灯全亮了'); await T(tok, happy());
   }
@@ -2232,10 +2280,8 @@ const LIGHTS = [
       'a0 o0 e0, o0 e0 ou0, e0 o0 er0, i0 ü0 in0, u0 ü0 un0, ü0 u0 i0, ai0 ei0 an0, ei0 ie0 en0, ui0 iu0 ei0, ao0 ou0 ang0, ou0 ao0 ong0, iu0 ui0 ou0, ie0 ei0 üe0, üe0 ie0 ün0, er0 e0 en0',
       'zhi1 zi1 chi1, chi1 ci1 zhi1, shi1 si1 ri1, ri1 shi1 zhi1, zi1 zhi1 ci1, ci1 chi1 zi1, si1 shi1 ci1, yi1 yu1 ye1, wu1 yu1 yi1, yu1 yi1 yue1, ye1 yue1 yi1, yue1 ye1 yuan1, yuan1 yun1 yin1, yin1 ying1 yun1, yun1 yuan1 yin1, ying1 yin1 yun1'].map((x) => x.split(', ').map((y) => y.split(' '))) },
 ];
-// 复习题的成绩记在哪个拼音头上：韵母和跟韵母同音的整体认读记给韵母，别的记给声母
-const anyKey = (k) => { const b = baseOf(k), v = { ye: 'ie', yue: 'üe', yuan: 'an', yin: 'in', yun: 'ün', ying: 'ing' }[b]; return v || (FINALS.includes(b) || isVowel(b) ? b : initialOf(b)); };
 async function goLight(n = 0) {
-  const cfg = LIGHTS[n], key = cfg.key || initialOf;
+  const cfg = LIGHTS[n], key = (k) => (WHOLE.includes(baseOf(k)) ? baseOf(k) : (cfg.key || initialOf)(k));
   const tok = ++session; pickResolve = null; state.at = -1; state.bad = 0; state.combo = 0;
   const wide = radial(ANG.row, 4.9, 15.6, 6.4, 2.9);
   const sizeB = (v) => W.banners.forEach((b) => b.scale.setScalar(Math.max(0.001, v)));
@@ -2274,7 +2320,7 @@ async function goLight(n = 0) {
       // 两道声调
       ...shuffle(cfg.words).slice(0, 2).map((w) => { const t = pick([1, 2, 3, 4]); return { ids: [t, ...shuffle([1, 2, 3, 4].filter((k) => k !== t)).slice(0, 2)].map((k) => w + k), correct: w + t, sound: w + t, item: 't' + t, miss: (id) => 't' + toneOf(id) }; }),
       // 终点灯塔关再加六道：声母、别的韵母、整体认读各两道，第一个是答案
-      ...(cfg.recap || []).flatMap((list) => shuffle(list).slice(0, 2).map((ids) => ({ ids, correct: showId(ids[0]), sound: baseOf(ids[0]) + '1', item: anyKey(ids[0]), miss: anyKey }))),
+      ...(cfg.recap || []).flatMap((list) => shuffle(list).slice(0, 2).map((ids) => ({ ids, correct: showId(ids[0]), sound: baseOf(ids[0]) + '1', item: baseOf(ids[0]), miss: baseOf }))),
     ]);
     const total = queue.length; let done = 0;
     while (queue.length) {
@@ -2396,54 +2442,95 @@ async function goStory() {
   } catch (e) { if (!(e instanceof Cancel)) throw e; }
 }
 
-// ---------- 热身：每天第一次打开，先把到期的拼音考一遍 ----------
-async function goWarm() {
-  const tok = ++session; pickResolve = null; state.at = -1; state.bad = 0;
-  state.warmDay = dayStart(now()); save();
+// ---------- 考一组拼音：每天的热身，和家长在面板里挑的练习。听读音，从三块棒棒糖牌里找 ----------
+const nameOf = (k) => (isToneKey(k) ? `第${'一二三四'[k[1] - 1]}声` : k);
+// 每个拼音最容易混的两个，练习时放在另外两块牌子上。声母和整体认读音节用终点灯塔关的那两张表
+const LOOK = Object.fromEntries([...('a o e, o e u, e o a, i ü u, u ü o, ü u i, ai ei ui, ei ie ai, ui iu ei, ao ou ai, ou ao iu, iu ui ou, ie ei üe, üe ie ui, er e ei, '
+  + 'an ang en, ang an eng, en eng an, eng en ang, in ing un, ing in eng, un ün en, ün un in, ong eng ang').split(', ').map((x) => x.split(' ')),
+...[...LIGHTS[3].recap[0], ...LIGHTS[3].recap[2]].map((x) => x.map(baseOf))].map(([k, ...o]) => [k, o]));
+// 换个问法：声母放进音节里考，复韵母和鼻韵母跟最像的那个比，剩下的加上声调
+const SYLS = [...LIGHTS[0].syl, ...LIGHTS[1].syl, ['y', 'w', 'a', 'l'], ['r', 'l', 'u', 'n'], ['r', 'l', 'e', 'n']], NEAR = [LIGHTS[2].whole, LIGHTS[3].whole];
+function askSyl(k) {
+  if (INITIALS.includes(k)) { const [x, y, v, z] = pick(SYLS.filter((q) => q[0] === k || q[1] === k)); return { ids: [x, y, z].map((c) => spell(c, v) + '1'), correct: spell(k, v) + '1', miss: initialOf }; }
+  const list = NEAR.find((l) => l.some(([w]) => finalOf(w) === k));
+  if (list) { const [w, m] = pick(list.filter((q) => finalOf(q[0]) === k)); return { ids: [w, m, pick(list.map((q) => q[0]).filter((o) => o !== m && finalOf(o) !== k))].map((x) => x + '1'), correct: w + '1', miss: finalOf }; }
+  const t = pick([1, 2, 3, 4].filter((n) => clipOf(k + n))) || 1;
+  return { ids: [k, ...LOOK[k]].map((c) => c + t), correct: k + t, miss: baseOf };
+}
+// 出一道题。热身传 letters，另外两块只用学过的字母；练习传 mates，就是家长这次一起挑的那几个
+const kindOf = (k) => (INITIALS.includes(k) ? 1 : WHOLE.includes(k) ? 3 : 2);
+const TWIN = { y: 'i', i: 'y', w: 'u', u: 'w' };   // 读音一样的，不能放进同一道题
+function ask(k, { letters = null, mates = [], alt = false } = {}) {
+  if (isToneKey(k)) {   // 考声调：同一个字母，三个声调。还没学过单韵母的，用 a o e
+    const vs = learnedLetters().filter(isVowel), ch = pick(vs.length ? vs : ['a', 'o', 'e']), tone = +k[1];
+    return { k, ids: [tone, ...shuffle([1, 2, 3, 4].filter((x) => x !== tone)).slice(0, 2)].map((t) => ch + t), correct: ch + tone, sound: ch + tone, miss: (id) => 't' + toneOf(id) };
+  }
+  if (alt) { const q = askSyl(k); return { k, sound: q.correct, ...q }; }
+  // 另外两块牌子：以前混过的排最前面，再放同一类里别的
+  const kind = kindOf(k), same = (c) => kindOf(c) === kind;
+  const mixed = Object.entries((state.rec[k] || { mix: {} }).mix).sort((x, y) => y[1] - x[1]).map((x) => x[0]).filter((c) => c !== k && c !== TWIN[k] && KEYS.includes(c));
+  let near;
+  if (letters && kind < 3) {
+    const old = mixed.filter((c) => letters.includes(c)), rest = shuffle(letters.filter((c) => c !== k && c !== TWIN[k] && !old.includes(c)));
+    near = [...old, ...rest.filter(same), ...rest.filter((c) => !same(c)), ...LOOK[k]];
+  } else near = [mixed.find(same) || LOOK[k][0], ...shuffle([...mixed.filter(same).slice(0, 2), ...LOOK[k], ...mates.filter(same)])];
+  const t = kind === 3 ? '1' : '0';   // 整体认读音节带着第一声写
+  return { k, ids: [...new Set([k, ...near])].slice(0, 3).map((c) => c + t), correct: showId(k + t), sound: k + '1', miss: baseOf };
+}
+// 一场练习的题：挑得少就多考几遍，第二遍换个问法。同一个拼音不连着考
+function drillList(keys) {
+  const times = keys.length > 6 ? 1 : Math.max(2, Math.ceil(6 / keys.length)), out = [];
+  for (let i = 0; i < times; i++) { const r = shuffle(keys); if (r.length > 1 && out.length && out[out.length - 1].k === r[0]) r.push(r.shift()); out.push(...r.map((k) => ask(k, { mates: keys, alt: i % 2 === 1 }))); }
+  return out;
+}
+// 热身考哪些：到期的最多八个；不够四个，从最不熟的里面补
+function warmItems() {
+  const items = dueItems().slice(0, 8), lv = (k) => (state.rec[k] ? state.rec[k].lv : 0);
+  return items.length >= 4 ? items : items.concat([...new Set([...Object.keys(state.rec), ...WHOLE])].filter((k) => known(k) && !items.includes(k)).sort((x, y) => lv(x) - lv(y)).slice(0, 4 - items.length));
+}
+const goWarm = () => { state.warmDay = dayStart(now()); save(); return goDrill(warmItems(), true); };
+async function goDrill(keys, warm = false) {
+  const tok = ++session; pickResolve = null; state.at = -1; state.bad = 0; state.current = null;
+  for (const id of ['#isles', '#finish', '#lcard', '#rest']) $(id).hidden = true;
   resetProps(); showTag(false);
   ui.back.hidden = false; $('#pick').hidden = true; ui.bar.innerHTML = '';
   W.markers.forEach((m) => { m.visible = false; });
-  const s = ST[1], letters = learnedLetters();
+  const s = ST[1];
   try {
     camTo(s.cam[0], s.cam[1], 1.2, s.need);
     await T(tok, hopTo(s.stand[0], s.stand[1]));
-    await T(tok, Promise.all(ISLES.map((_, n) => (state.prog[n][0] ? ensurePack(n) : null))));
-    setPrompt('热身：考考前几天学的');
-    let items = dueItems().slice(0, 8);
-    if (items.length < 4) items = items.concat(Object.keys(state.rec).filter((k) => known(k) && !items.includes(k)).sort((x, y) => state.rec[x].lv - state.rec[y].lv).slice(0, 4 - items.length));
-    const queue = shuffle(items);
-    let done = 0, extra = 0;
+    await T(tok, Promise.all([...new Set(keys.map(homeOf))].map((n) => ensurePack(n))));
+    setPrompt(warm ? '热身：考考前几天学的' : '练一练：听声音，找到它的棒棒糖');
+    const letters = learnedLetters(), queue = warm ? shuffle(keys).map((k) => ask(k, { letters })) : drillList(keys), slip = new Set();
+    let done = 0, extra = 0, clean = 0;
     while (queue.length) {
       playBar(done, done + queue.length);
-      const k = queue.shift();
-      let ids, correct, sound, opt;
-      if (isToneKey(k)) {   // 考声调：同一个字母，三个声调
-        const vs = letters.filter(isVowel), ch = pick(vs.length ? vs : ['a', 'o', 'e']), tone = +k[1];   // 跳着玩、还没学过单韵母的，用 a o e 考声调
-        ids = shuffle([tone, ...shuffle([1, 2, 3, 4].filter((x) => x !== tone)).slice(0, 2)]).map((t) => ch + t);
-        correct = ch + tone; sound = correct; opt = { item: k, miss: (id) => 't' + toneOf(id) };
-      } else {              // 考字母：干扰项先放以前混过的
-        const mixed = Object.entries(recOf(k).mix).sort((x, y) => y[1] - x[1]).map((x) => x[0]).filter((c) => letters.includes(c) && c !== k);
-        const rest = shuffle(letters.filter((c) => c !== k && !mixed.includes(c)));
-        const kind = (c) => isVowel(c) || FINALS.includes(c);   // 韵母和韵母比，声母和声母比
-        const others = [...mixed, ...rest.filter((c) => kind(c) === kind(k)), ...rest.filter((c) => kind(c) !== kind(k))].slice(0, 2);
-        ids = shuffle([k, ...others]).map((c) => c + '0'); correct = k; sound = k + '1'; opt = { item: k };
-      }
-      await T(tok, flipBanners(ids));
+      const q = queue.shift();
+      await T(tok, flipBanners(shuffle(q.ids)));
       const wrong = await quiz(tok, {
         mark: () => playBar(done + 1, done + 1 + queue.length),
-        sound, targets: bannerTargets(), correct, ...opt,
+        sound: q.sound, targets: bannerTargets(), correct: q.correct, item: q.k, miss: q.miss,
         onRight: async (t) => { glow(t.b.userData.mat, true); await T(tok, hopTo(...rowFront(t.b))); burst(worldOf(t.b, 1.9)()); await T(tok, cheer()); await T(tok, glow(t.b.userData.mat, false)); await T(tok, hopTo(s.stand[0], s.stand[1])); },
         onWrong: async (t) => { await T(tok, wobble(t.b)); },
-        hint: () => { const b = W.banners.find((x) => x.userData.id === correct); glow(b.userData.mat, true).then(() => glow(b.userData.mat, false)); },
+        hint: () => { const b = W.banners.find((x) => x.userData.id === q.correct); glow(b.userData.mat, true).then(() => glow(b.userData.mat, false)); },
       });
-      done++;
-      if (wrong && extra < 2) { queue.splice(Math.min(2, queue.length), 0, k); extra++; }
+      if (!known(q.k)) { recOf(q.k).own = 1; save(); }   // 岛上还没学到、家长先挑来练的，以后也跟着复习
+      done++; if (wrong) slip.add(q.k); else clean++;
+      if (wrong && extra < 2) { queue.splice(Math.min(2, queue.length), 0, q); extra++; }
     }
     playBar(done, done); state.current = null;
-    sfx('star'); toast('热身完成');
-    ui.bar.innerHTML = `<div class="panel fin"><b>★</b><span>热身完成，${state.bad ? '错过的明天再考' : '全对'}</span></div>`;
-    await T(tok, happy()); await T(tok, wait(1.3));
-    goMap();
+    sfx('star'); toast(warm ? '热身完成' : '练完了');
+    if (warm) {
+      ui.bar.innerHTML = `<div class="panel fin"><b>★</b><span>热身完成，${state.bad ? '错过的明天再考' : '全对'}</span></div>`;
+      await T(tok, happy()); await T(tok, wait(1.3));
+      return goHome();
+    }
+    await T(tok, happy());
+    ui.back.hidden = true; ui.bar.innerHTML = ''; setPrompt('');
+    const next = await T(tok, bigCard({ seal: '练习', title: '练完了', line: `一共 ${done} 题，${clean === done ? '全都一次就对' : `${clean} 题一次就对`}`,
+      note: slip.size ? `还要再练：${[...slip].map(nameOf).join('、')}` : '成绩记在家长面板里了。', go: '再练一遍', ghost: '回小岛' }));
+    if (next === 'go' && !needRest()) return goDrill(keys);
+    goHome();
   } catch (e) { if (!(e instanceof Cancel)) throw e; }
 }
 
@@ -2465,7 +2552,7 @@ function goCreate() {
     ui.bar.querySelectorAll('[data-k]').forEach((b) => { b.onclick = () => { state.pal[b.dataset.k] = +b.dataset.v; sfx('tap'); refreshPal(); render(); tween(0.5, (k) => { pal.root.position.y = Math.sin(k * Math.PI) * 0.3; if (k >= 1) pal.root.position.y = 0; }, linear); }; });
     $('#nm').oninput = (e) => { state.pal.name = e.target.value.replace(/[<>"&]/g, '').trim().slice(0, 6); refreshTag(); };
     $('#dice').onclick = () => { let n; do { n = pick(NAMES); } while (n === state.pal.name); state.pal.name = n; $('#nm').value = n; sfx('tap'); refreshTag(); };
-    $('#go').onclick = () => { if (!state.pal.name) { state.pal.name = pick(NAMES); refreshTag(); } sfx('star'); save(); happy().then(() => { goMap(true); openIsles(); }); };
+    $('#go').onclick = () => { if (!state.pal.name) { state.pal.name = pick(NAMES); refreshTag(); } sfx('star'); state.made = true; save(); happy().then(() => { goMap(true); openIsles(); }); };
   };
   render();
 }
@@ -2476,23 +2563,69 @@ const hadSave = load();
 buildWorld(); resetProps(); refreshPal(); W.markers.forEach((m) => { m.visible = false; });
 pal.root.position.set(0, 0, 7.3);
 resize();
+const enterUi = () => { state.spinTitle = false; $('#title').hidden = true; $('#ui').hidden = false; ui.starn.textContent = starCount(); };
 async function begin(fresh) {
   $('#start').disabled = true; $('#fresh').disabled = true;
   await initAudio();
-  state.spinTitle = false;
-  $('#title').hidden = true; $('#ui').hidden = false;
-  ui.starn.textContent = starCount();
+  enterUi();
   ensurePack(state.isle);
   if (fresh) return goCreate();
-  if (warmNeeded()) goWarm(); else goMap(true);
+  if (warmNeeded() && !needRest()) goWarm(); else goMap(true);
 }
-if (hadSave) { $('#start').textContent = `接着玩，${state.pal.name}在等你`; $('#fresh').hidden = false; }
-$('#start').onclick = () => begin(!hadSave);
+if (hadSave && state.made) { $('#start').textContent = `接着玩，${state.pal.name}在等你`; $('#fresh').hidden = false; }
+$('#start').onclick = () => begin(!(hadSave && state.made));
 $('#fresh').onclick = () => {
   if (!$('#fresh').dataset.sure) { $('#fresh').dataset.sure = '1'; $('#fresh').textContent = '再点一次，清空进度从头来'; return; }
   wipe(); if (state.isle !== 0) { state.isle = 0; buildWorld(); resetProps(); }
   refreshPal(); pal.root.position.set(0, 0, 7.3); begin(true);
 };
+
+// ---------- 今天玩了多久 ----------
+// 页面开着、不在标题页也没开着家长面板、两分钟内有人动过，才算在玩
+let touched = 0, ticked = performance.now(), unsaved = 0;
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { touched = performance.now(); }, true);
+const playing = () => !document.hidden && $('#title').hidden && $('#parent').hidden && $('#rest').hidden && performance.now() - touched < 120000;
+setInterval(() => {
+  const t = performance.now(), d = Math.min(2, (t - ticked) / 1000); ticked = t;
+  if (!playing()) return;
+  today().s += d; unsaved += d;
+  if (unsaved >= 10) { unsaved = 0; save(); }
+}, 1000);
+const keep = () => { if (unsaved) { unsaved = 0; save(); } };
+addEventListener('pagehide', keep); document.addEventListener('visibilitychange', () => { if (document.hidden) keep(); });
+
+// ---------- 家长面板 ----------
+// 触屏上按满以后松手，浏览器会补发一次点击，落在刚露出来的东西上，要吞掉它
+function eatClick() {
+  const eat = (e) => { e.preventDefault(); e.stopPropagation(); }, off = () => removeEventListener('click', eat, true);
+  addEventListener('click', eat, { capture: true, once: true });
+  for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, off, { capture: true, once: true });
+  for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, () => setTimeout(off, 400), { capture: true, once: true });   // 补发的点击紧跟在松手后面，过了就不再拦
+}
+// 要按住三秒的按钮，免得孩子误点。按着的时候底色从左往右涨满，提前松手就提示一下
+function hold(btn, run) {
+  let timer = 0;
+  const stop = () => { if (!timer) return; clearTimeout(timer); timer = 0; btn.classList.remove('holding'); };
+  const start = (finger) => { if (timer) return; btn.classList.remove('tip'); btn.classList.add('holding'); timer = setTimeout(() => { stop(); if (finger) eatClick(); run(); }, 3000); };
+  const early = () => { if (!timer) return; stop(); btn.classList.add('tip'); };
+  btn.addEventListener('pointerdown', (e) => { if (!e.button) start(true); });
+  btn.addEventListener('pointerup', early);
+  for (const ev of ['pointercancel', 'pointerleave', 'blur']) btn.addEventListener(ev, stop);
+  btn.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!e.repeat) start(false); } });
+  btn.addEventListener('keyup', early);
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+const quiet = () => { if (ac) musicGain.gain.setTargetAtTime(musicVol(), ac.currentTime, 0.2); };
+const parent = makeParent({
+  state, ISLES, SEAS, LIGHTS, INITIALS, VOWELS: [...'aoeiuü', ...FINALS], WHOLE, TONES, KEYS, LIMITS, SPEAKER,
+  isToneKey, nameOf, homeOf, known, gradeOf, dueItems, dayKey, today, now, save, advOf, drawTile,
+  opened: () => { keep(); quiet(); },
+  closed: () => { quiet(); if ($('#title').hidden && needRest() === $('#rest').hidden) { $('#isles').hidden = true; goMap(); } },   // 上限改过以后，该休息就马上提醒，不用休息了就回小岛
+  hear: async (k) => { await initAudio(); await ensurePack(homeOf(k)); say(isToneKey(k) ? 'a' + k[1] : k + '1'); },
+  drill: async (keys, warm) => { if (!$('#title').hidden) enterUi(); await initAudio(); if (warm) goWarm(); else goDrill(keys); },
+});
+document.querySelectorAll('[data-open="parent"]').forEach((b) => hold(b, () => parent.open(b)));
+hold($('#more'), () => { today().x = today().s - state.limit * 60 + 600; save(); goMap(); });
 
 let last = performance.now(), clock = 0;
 function frame(now) {
@@ -2532,12 +2665,12 @@ function frame(now) {
     p.m.material.opacity = Math.max(0, Math.min(1, p.life * 2));
     if (p.life <= 0) { scene.remove(p.m); p.m.material.dispose(); W.parts.splice(i, 1); }
   }
-  renderer.render(scene, camera);
+  if (!parent.isOpen()) renderer.render(scene, camera);   // 家长面板盖住整个屏幕，后面的小岛不用画
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
 // 自动试玩用的小钩子，只在地址带 ?t=1 时打开
 if (location.search.includes('t=1')) {
-  window.__t = { glyph, letterRow, light: (n) => goLight(n), story: () => goStory(), game: () => (gameInfo ? gameInfo() : null), enter: (i) => enter(i), wear: (ids, turn) => { state.pal.gear = ids; refreshPal(); if (turn !== undefined) pal.root.rotation.y = turn; }, shift: (days) => { state.clockShift = days * DAY; }, due: () => dueItems(), state, trace: () => { if (!tracing) return null; const r = tracing.cv.getBoundingClientRect(), k = r.width / tracing.cv.width; return { ch: tracing.ch, head: tracing.head, gold: tracing.gold, pts: tracing.pts.filter((_, i) => i % 3 === 0 || i === tracing.pts.length - 1).map((p) => [r.left + p[0] * k, r.top + p[1] * k]) }; }, where: () => pickTargets.map((t) => { if (!t.el) return { id: t.id, ...toScreen(t.at()) }; const r = t.el.getBoundingClientRect(); return { id: t.id, x: r.left + r.width / 2, y: r.top + r.height / 2, el: true }; }), waiting: () => !!pickResolve, cur: () => state.current, correct: () => state.correct, bufs: () => Object.values(buffers).filter(Boolean).length + '/' + PACKS.base.length + ' ' + (ac && ac.state) };
+  window.__t = { glyph, letterRow, light: (n) => goLight(n), story: () => goStory(), game: () => (gameInfo ? gameInfo() : null), enter: (i) => enter(i), wear: (ids, turn) => { state.pal.gear = ids; refreshPal(); if (turn !== undefined) pal.root.rotation.y = turn; }, shift: (days) => { state.clockShift = days * DAY; }, due: () => dueItems(), state, KEYS, TONES, homeOf, gradeOf, today, needRest, ask, drillList, warmItems, clipOf, ensurePack, drill: (keys) => goDrill(keys), panel: () => parent.open(), trace: () => { if (!tracing) return null; const r = tracing.cv.getBoundingClientRect(), k = r.width / tracing.cv.width; return { ch: tracing.ch, head: tracing.head, gold: tracing.gold, pts: tracing.pts.filter((_, i) => i % 3 === 0 || i === tracing.pts.length - 1).map((p) => [r.left + p[0] * k, r.top + p[1] * k]) }; }, where: () => pickTargets.map((t) => { if (!t.el) return { id: t.id, ...toScreen(t.at()) }; const r = t.el.getBoundingClientRect(); return { id: t.id, x: r.left + r.width / 2, y: r.top + r.height / 2, el: true }; }), waiting: () => !!pickResolve, cur: () => state.current, correct: () => state.correct, bufs: () => Object.values(buffers).filter(Boolean).length + '/' + PACKS.base.length + ' ' + (ac && ac.state) };
 }
